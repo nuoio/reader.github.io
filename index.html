@@ -89,6 +89,19 @@ html{scroll-padding-top:calc(var(--navigation-height) + 175px)}
 
 button{transition:filter .14s,transform .12s}button:hover:not(:disabled){filter:brightness(.975)}button:active:not(:disabled){transform:translateY(1px)}button:disabled{opacity:.56;cursor:not-allowed}
 .toast[data-kind="error"]{background:#9a3f36}
+.article-collections { margin-top: 28px; }
+.article-collections details { border-top: 1px solid var(--line); }
+.article-collections summary { padding: 15px 0; cursor: pointer; color: var(--ink); font-size: 15px; font-weight: 600; }
+.article-collections summary span { margin-inline-start: 4px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.article-collections ul { list-style: none; margin: 0; padding: 0; }
+.article-collections li { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.article-collections .entry-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.article-collections .entry-label { margin-inline-end: 7px; color: var(--muted); font-size: 12px; }
+.article-collections strong { font-size: 15px; font-weight: 600; color: var(--ink); }
+.article-collections .entry-body, .article-collections .article-list-empty { margin: 5px 0; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+.article-collections .article-list-empty { margin: 0 0 15px; color: var(--muted); }
+.article-collections .remove-entry { flex: none; min-height: 36px; padding: 5px 10px; }
+
 </style>
 <style>
 .assistant-sentence-nav {
@@ -124,7 +137,20 @@ button{transition:filter .14s,transform .12s}button:hover:not(:disabled){filter:
         <div class="reader-toolbar"><span class="breadcrumb">阅读空间 <span>/</span> <span id="documentLabel">示例文章</span></span><div class="tools"><button class="text-tool" id="fontDown" aria-label="缩小字号">A−</button><button class="text-tool" id="fontUp" aria-label="放大字号">A＋</button></div></div>
         <div class="reading-hint"><span class="hint-icon">✧</span><span><b>点词</b>查释义，<b>划选短语</b>翻译，悬停句子自动翻译（可关闭）</span><span class="hint-tag">EN → 中</span></div>
         <div class="sentence-controls" id="sentenceControls"><button class="secondary" id="focusToggle" aria-pressed="false">逐句阅读</button><button class="secondary" id="hoverTranslateToggle" type="button" aria-pressed="true">悬停翻译</button><button class="secondary" id="articleExport" type="button">导出本篇</button><a class="secondary review-entry-link" href="nuoio_Review.html" target="_blank" rel="noopener">复习</a><div class="sentence-nav"><button id="prevSentence" aria-label="阅读上一句">上一句</button><span id="sentencePosition">0%</span><button id="nextSentence" aria-label="阅读下一句">下一句</button></div><div class="reading-meter" role="progressbar" aria-label="按单词量计算的阅读进度" id="readingMeter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="readingMeterFill"></span></div><form class="article-search" id="articleSearchForm" role="search" aria-label="在当前文章中查词"><label class="sr-only" for="articleSearchInput">搜索当前文章中的单词或短语</label><input type="search" id="articleSearchInput" placeholder="搜索本文中的单词或短语" autocomplete="off" spellcheck="false" maxlength="160"><button class="secondary" type="submit">定位</button><span class="article-search-status" id="articleSearchStatus" role="status" aria-live="polite">全文查找</span><div class="article-search-actions"><button type="button" class="text-tool" id="articleSearchPrev" aria-label="上一个搜索结果" disabled>上一处</button><button type="button" class="text-tool" id="articleSearchNext" aria-label="下一个搜索结果" disabled>下一处</button><button type="button" class="text-tool" id="articleSearchMeaning" disabled>查看释义</button><button type="button" class="text-tool" id="articleSearchClear" disabled>清除</button></div></form></div>
-        <article id="article" class="article"><p class="article-category" id="articleCategory">DAILY READING · 每日精读</p><h2 id="articleTitle"></h2><div class="article-meta" id="articleMeta"></div><div class="article-divider"></div><div id="articleBody" class="article-body" lang="en"></div></article>
+        <article id="article" class="article"><p class="article-category" id="articleCategory">DAILY READING · 每日精读</p><h2 id="articleTitle"></h2><div class="article-meta" id="articleMeta"></div><div class="article-divider"></div><div id="articleBody" class="article-body" lang="en"></div>
+<div class="article-collections" id="articleCollections">
+  <details open>
+    <summary>本篇已收藏 <span id="articleSavedCount"></span></summary>
+    <ul id="articleSavedList"></ul>
+    <p class="article-list-empty" id="articleSavedEmpty">本篇还没有收藏的单词、短语或句子。</p>
+  </details>
+  <details open>
+    <summary>本篇笔记 <span id="articleNotesCount"></span></summary>
+    <ul id="articleNotesList"></ul>
+    <p class="article-list-empty" id="articleNotesEmpty">本篇还没有笔记。</p>
+  </details>
+</div>
+</article>
         <span id="readingProgress" hidden>0%</span>
       </section>
       <aside class="translation-panel" id="translationPanel">
@@ -200,7 +226,9 @@ function openTranslationSettings(){
     }catch(error){btn.disabled=false;btn.textContent='重新准备语言包';status.textContent='语言包未能准备成功。可能是当前设备、浏览器或下载网络不支持。仍可尝试下方的在线翻译入口。';}finally{nativeStarting=null;}
   };
 }
-function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); const status=$('saveStatus');status.textContent='';status.hidden=true;return true; } catch { const message='保存失败：当前浏览器存储空间不足或不可用，请导出备份。';const status=$('saveStatus');status.textContent=message;status.hidden=false;if(!saveFailureToastTimer){toast(message,'error');saveFailureToastTimer=setTimeout(()=>saveFailureToastTimer=0,3500);}return false; } }
+function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value));
+    if (key === 'leaf-vocab-v1') queueMicrotask(() => document.dispatchEvent(new Event('reader-vocab-saved')));
+    const status=$('saveStatus');status.textContent='';status.hidden=true;return true; } catch { const message='保存失败：当前浏览器存储空间不足或不可用，请导出备份。';const status=$('saveStatus');status.textContent=message;status.hidden=false;if(!saveFailureToastTimer){toast(message,'error');saveFailureToastTimer=setTimeout(()=>saveFailureToastTimer=0,3500);}return false; } }
 function toast(message,kind='success') { const node=$('toast');node.textContent=message;node.dataset.kind=kind;node.setAttribute('role',kind==='error'?'alert':'status');node.setAttribute('aria-live',kind==='error'?'assertive':'polite');node.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.classList.remove('show'),3200); }
 function escapeHTML(text) { const el=document.createElement('span'); el.textContent=String(text); return el.innerHTML; }
 function segment(text) {
@@ -1290,7 +1318,7 @@ function hoverAt(e){
 body.addEventListener('pointerover',hoverAt);body.addEventListener('pointermove',hoverAt);body.addEventListener('pointerleave',()=>{cancel();hoverIndex=-1;});body.addEventListener('pointerdown',cancel,true);window.addEventListener('scroll',()=>{cancel();hoverIndex=-1;},{passive:true});
 const previousWord=showWord;showWord=function(word,index,...args){cancel();lockedIndex=index;return previousWord(word,index,...args);};
 const previousSentence=showSentence;showSentence=function(index,...args){cancel();return previousSentence(index,...args);};
-const previousRender=renderArticle;renderArticle=function(){resetHover();return previousRender();};
+const previousRender=renderArticle;renderArticle=function(){resetHover();previousRender();renderArticleCollections();};
 // Keep existing global deduplication; record explicit re-collection from another article.
 function belongs(entry){return entry.articleId===current.id||(Array.isArray(entry.articleSources)&&entry.articleSources.some(a=>a.id===current.id));}
 function sourceFor(entry){if(entry.articleId===current.id)return entry;const src=entry.articleSources?.find(a=>a.id===current.id);return src?{...entry,context:src.context||'',contextTranslation:src.contextTranslation||'',sourceText:src.sourceText||'',sentenceIndex:src.index,articleId:current.id,articleTitle:current.title}:entry;}
@@ -1333,6 +1361,111 @@ renderWordResult=function(result){
   heading.append(star);
   if(restoreStarFocus)star.focus({preventScroll:true});
 };
+
+function makeArticleRow(entry) {
+  const row = document.createElement('li');
+  const copy = document.createElement('div');
+  copy.className = 'entry-copy';
+  const kind = entryKind(entry);
+  if (kind !== 'note') {
+    const label = document.createElement('span');
+    label.className = 'entry-label';
+    label.textContent = kindLabel(kind);
+    copy.append(label);
+  }
+  const title = document.createElement('strong');
+  title.textContent = entry.word;
+  copy.append(title);
+  for (const value of [entry.translation, entry.notes]) {
+    if (!value) continue;
+    const body = document.createElement('p');
+    body.className = 'entry-body';
+    body.textContent = value;
+    copy.append(body);
+  }
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary remove-entry';
+  button.dataset.entryId = entry.id;
+  button.textContent = '删除';
+  button.setAttribute('aria-label', '删除' + kindLabel(kind) + '「' + entry.word + '」');
+  row.append(copy, button);
+  return row;
+}
+
+function paintArticleList(prefix, entries) {
+  const list = $(prefix + 'List');
+  const buttons = Array.from(list.querySelectorAll('button'));
+  const oldIndex = buttons.indexOf(document.activeElement);
+  const oldId = oldIndex >= 0 ? buttons[oldIndex].dataset.entryId : null;
+  list.replaceChildren(...entries.map(makeArticleRow));
+  $(prefix + 'Count').textContent = '（' + entries.length + '）';
+  $(prefix + 'Empty').hidden = entries.length > 0;
+  if (oldIndex >= 0) {
+    const remaining = Array.from(list.querySelectorAll('button'));
+    const next = remaining.find(button => button.dataset.entryId === oldId)
+      || remaining[Math.min(oldIndex, remaining.length - 1)]
+      || list.parentElement.querySelector('summary');
+    next.focus({preventScroll: true});
+  }
+}
+
+function renderArticleCollections() {
+  const saved = [];
+  const notes = [];
+  for (const entry of vocab) {
+    if (!belongs(entry)) continue;
+    (entryKind(entry) === 'note' ? notes : saved).push(entry);
+  }
+  paintArticleList('articleSaved', saved);
+  paintArticleList('articleNotes', notes);
+}
+
+function removeFromArticle(entry) {
+  const otherSources = (Array.isArray(entry.articleSources) ? entry.articleSources : [])
+    .filter(source => source && source.id && source.id !== current.id && source.id !== entry.articleId);
+  const isPrimary = entry.articleId === current.id;
+  const shared = !isPrimary || otherSources.length > 0;
+  const name = entry.word.length > 60 ? entry.word.slice(0, 60) + '…' : entry.word;
+  const message = shared
+    ? '从本篇移除「' + name + '」？总收藏中的条目会保留。'
+    : '删除「' + name + '」？这条' + (entryKind(entry) === 'note' ? '笔记' : '收藏') + '也会从总收藏中删除。';
+  if (!confirm(message)) return;
+
+  let replacement;
+  if (shared) {
+    replacement = {...entry, articleSources: otherSources};
+    if (isPrimary) {
+      // The first remaining source becomes the article used by “回到原文”.
+      const [source, ...rest] = otherSources;
+      Object.assign(replacement, {
+        articleId: source.id, articleTitle: source.title || '', sentenceIndex: source.index,
+        sourceText: source.sourceText || source.context || '', context: source.context || '',
+        contextTranslation: source.contextTranslation || '', articleSources: rest
+      });
+    }
+  }
+  const next = replacement
+    ? vocab.map(item => item === entry ? replacement : item)
+    : vocab.filter(item => item !== entry);
+  if (!save('leaf-vocab-v1', next)) return;
+  vocab = next;
+  renderRecent();
+  renderVocab();
+  refreshKnownWords();
+  if (activeTab === 'word' && lastWordResult?.articleId === current.id) renderWordResult(lastWordResult);
+  if (activeTab === 'sentence' && sentenceView) renderSentenceCard(sentenceView.index, sentenceView.result);
+  toast(shared ? '已从本篇移除' : entryKind(entry) === 'note' ? '笔记已删除' : '收藏已删除');
+}
+
+$('articleCollections').addEventListener('click', event => {
+  const button = event.target.closest('button[data-entry-id]');
+  if (!button) return;
+  const entry = vocab.find(item => String(item.id) === button.dataset.entryId && belongs(item));
+  if (entry) removeFromArticle(entry);
+});
+document.addEventListener('reader-vocab-saved', renderArticleCollections);
+renderArticleCollections();
 
 $('articleExport').onclick=openExport;$('collectionArticleExport').onclick=openExport;
 })();
