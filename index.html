@@ -102,6 +102,26 @@ button{transition:filter .14s,transform .12s}button:hover:not(:disabled){filter:
 .article-collections .article-list-empty { margin: 0 0 15px; color: var(--muted); }
 .article-collections .remove-entry { flex: none; min-height: 36px; padding: 5px 10px; }
 
+#mobileLookup[hidden] { display: none; }
+#mobileLookup {
+  position: fixed; z-index: 48; box-sizing: border-box; display: flex; flex-direction: column;
+  overflow: hidden; max-width: calc(100vw - 16px);
+  background: var(--theme-tint-fdfefc, #fdfefc); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 13px;
+  box-shadow: 0 8px 32px rgb(26 35 18 / 22%);
+}
+#mobileLookup[data-side="above"] { transform: translateY(-100%); }
+.lookup-heading { display: flex; flex: none; align-items: center; justify-content: space-between;
+  gap: 12px; min-height: 44px; padding: 0 4px 0 15px; border-bottom: 1px solid var(--line); }
+.lookup-heading h2 { margin: 0; font-size: 14px; color: var(--deep); }
+#mobileLookupClose { min-width: 48px; min-height: 44px; padding: 0 8px; background: transparent; color: var(--ink); font-size: 14px; }
+#mobileLookup .translation-content { flex: 0 1 auto; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 18px; }
+#mobileLookup .meaning, #mobileLookup .result-translation { line-height: 1.6; }
+#mobileLookup .secondary { min-height: 36px; }
+#mobileLookup:not([hidden]) ~ #toast { z-index: 55; }
+@media (max-width: 650px), (max-width: 980px) and (pointer: coarse) {
+  .article-body .sentence-translate { min-width: 32px; height: 30px; font-size: 12px; opacity: 1; }
+}
 </style>
 <style>
 .assistant-sentence-nav {
@@ -168,6 +188,13 @@ button{transition:filter .14s,transform .12s}button:hover:not(:disabled){filter:
       <section class="vocab-panel hidden" id="vocabPanel"><div class="vocab-heading"><div><p class="eyebrow">COLLECTIONS</p><h2 id="collectionTitle">单词收藏</h2><p id="collectionDescription">单词和短语。</p></div><div class="article-export-buttons"><button class="secondary" id="exportVocab">导出 CSV</button><button class="secondary" id="collectionArticleExport" type="button">导出本篇</button></div></div><div class="collection-tools"><input type="search" id="vocabSearch" placeholder="搜索词条、翻译或备注" aria-label="搜索收藏"><select id="vocabFilter" aria-label="筛选收藏类型"><option value="all">全部词语</option><option value="word">单词</option><option value="phrase">短语</option></select></div><div id="vocabList"></div></section>
     </div>
   </main>
+<section id="mobileLookup" role="dialog" aria-labelledby="mobileLookupTitle" hidden>
+  <header class="lookup-heading">
+    <h2 id="mobileLookupTitle">词语释义</h2>
+    <button type="button" id="mobileLookupClose" aria-label="关闭翻译浮窗">关闭</button>
+  </header>
+</section>
+
 
 <dialog id="themeDialog" aria-labelledby="themeTitle"><div class="dialog-heading"><div><p class="eyebrow">APPEARANCE</p><h2 id="themeTitle">自定义配色</h2></div><button type="button" class="icon-btn close-dialog" aria-label="关闭配色设置">×</button></div>
 <p class="theme-desc">选择预设或输入自己的 HEX 色号。输入色作为最深的主题色，其他搭配自动生成。正文和按钮文字会根据背景保持可读性。</p>
@@ -596,7 +623,7 @@ async function translateSentenceAt(index){
 function inlineFailure(message,text){return `<div class="inline-failure"><p>${escapeHTML(message)}</p><button type="button" class="inline-settings">翻译设置</button><a href="https://www.bing.com/translator?from=en&to=zh-Hans&text=${encodeURIComponent(text)}" target="_blank" rel="noopener noreferrer">打开必应翻译</a></div>`;}
 function bindInlineSettings(){document.querySelectorAll('#translationContent .inline-settings').forEach(btn=>btn.onclick=openTranslationSettings);}
 showWord=async function(word,index,wordEl=null,options={}){
-  grammarEpoch++;sentenceView=null;$('translationContent').scrollTop=0;setTab('word');selectedWord=word;highlight(index,wordEl,options.wordCount);revealAssistant();
+  grammarEpoch++;sentenceView=null;$('translationContent').scrollTop=0;setTab('word');selectedWord=word;highlight(index,wordEl,options.wordCount);revealAssistant(wordEl);
   const token=++requestToken,articleId=current.id,kind=options.kind||(/\s/.test(word.trim())?'phrase':'word'),context=options.context||sentences[index];
   const saved=matchingEntry(word,kind),lookupTerm=saved?.userEdited?saved.word:word;
   lastWordResult={word,kind,index,lookupToken:token,articleId,articleTitle:current.title,sourceText:context,context,translation:'',contextTranslation:'',phonetic:'',dictionaryLoading:kind==='word',translationLoading:true,contextLoading:true,source:'online'};
@@ -653,7 +680,8 @@ function renderSentenceCard(index,result){
   if($('editSavedSentence'))$('editSavedSentence').onclick=()=>openEntryEditor(saved.id);if($('retrySentence'))$('retrySentence').onclick=()=>showSentence(index);bindInlineSettings();
 }
 showSentence=async function(index,{reveal=true,wordCount=null}={}){
-  if(!sentences[index])return;grammarEpoch++;lastWordResult=null;sentenceView=null;selectedWord='';$('translationContent').scrollTop=0;setTab('sentence');highlight(index,null,wordCount);if(reveal)revealAssistant();
+  if(!sentences[index])return;grammarEpoch++;lastWordResult=null;sentenceView=null;selectedWord='';$('translationContent').scrollTop=0;setTab('sentence');highlight(index,null,wordCount);
+  if(reveal) revealAssistant(sentenceNode(index)?.querySelector('.sentence-translate'));
   const token=++requestToken,articleId=current.id;
   $('translationContent').innerHTML=`<div class="source-sentence">${escapeHTML(sentences[index])}</div><p class="loading">正在翻译整句</p>`;
   try{const result=await translateSentenceAt(index);if(token!==requestToken||articleId!==current.id)return;sentenceView={index,result};renderSentenceCard(index,result);}catch(error){if(token===requestToken){const result={text:'',source:'online',error:error.message};sentenceView={index,result};renderSentenceCard(index,result);}}
@@ -1308,7 +1336,7 @@ function resetHover(){cancel();hoverIndex=-1;lockedIndex=-1;}
 function paintHover(){toggle.setAttribute('aria-pressed',String(hoverEnabled));toggle.classList.toggle('active',hoverEnabled);toggle.textContent=hoverEnabled?'悬停翻译 · 开':'悬停翻译 · 关';}
 toggle.onclick=()=>{const previous=hoverEnabled;hoverEnabled=!previous;if(!save('nuoio-hover-translation-v1',hoverEnabled)){hoverEnabled=previous;paintHover();return;}resetHover();paintHover();toast(hoverEnabled?'已开启句子悬停翻译':'已关闭句子悬停翻译');};paintHover();
 function hoverAt(e){
- if(!hoverEnabled||e.pointerType!=='mouse'||e.buttons||document.querySelector('dialog[open]')||window.getSelection()?.toString().trim()) {cancel();return;}
+ if(!$('mobileLookup').hidden||!hoverEnabled||e.pointerType!=='mouse'||e.buttons||document.querySelector('dialog[open]')||window.getSelection()?.toString().trim()) {cancel();return;}
  const node=e.target.closest('.sentence');if(!node){cancel();hoverIndex=-1;return;}
  const i=Number(node.dataset.index);if(i===hoverIndex)return;
  cancel();hoverIndex=i;if(lockedIndex!==i)lockedIndex=-1;
@@ -1487,6 +1515,97 @@ function requestClose(dialog){if(!dialog?.open)return;if(dirty(dialog)&&!confirm
 const nativeShowModal=HTMLDialogElement.prototype.showModal;HTMLDialogElement.prototype.showModal=function(...args){const result=nativeShowModal.apply(this,args);queueMicrotask(()=>snapshot(this));return result;};
 for(const dialog of document.querySelectorAll('dialog')){dialog.addEventListener('cancel',event=>{event.preventDefault();requestClose(dialog);});dialog.addEventListener('click',event=>{if(event.target===dialog)requestClose(dialog);});}
 document.addEventListener('click',event=>{const button=event.target.closest('button.close-dialog,button#cancelEdit,button#importClose');if(!button)return;const dialog=button.closest('dialog');if(!dialog)return;event.preventDefault();event.stopImmediatePropagation();requestClose(dialog);},true);
+})();
+</script>
+<script>
+(() => {
+  const mobile = matchMedia('(max-width: 650px), (max-width: 980px) and (pointer: coarse)');
+  const popup = $('mobileLookup');
+  const closeButton = $('mobileLookupClose');
+  const content = $('translationContent');
+  const home = document.createComment('阅读助手译文');
+  content.before(home);
+  let anchor = null;
+  let returnFocus = null;
+
+  function dismiss(restoreFocus = false) {
+    if (popup.hidden) return;
+    popup.hidden = true;
+    home.after(content);
+    if (restoreFocus && returnFocus?.isConnected) returnFocus.focus({preventScroll: true});
+    anchor = null;
+    returnFocus = null;
+  }
+
+  function position() {
+    if (popup.hidden) return;
+    const view = window.visualViewport;
+    const height = view?.height || innerHeight;
+    const width = view?.width || innerWidth;
+    const left = view?.offsetLeft || 0;
+    const top = view?.offsetTop || 0;
+    const edge = top + height;
+    const rect = anchor?.getBoundingClientRect();
+    const visible = rect && rect.bottom > top && rect.top < edge;
+    const gap = 8;
+    const above = visible && rect.top - top > edge - rect.bottom;
+    const y = visible
+      ? (above ? Math.min(edge - gap, rect.top - gap) : Math.max(top + gap, rect.bottom + gap))
+      : top + gap;
+    const space = above ? y - top - gap : edge - y - gap;
+    // A very tall selected sentence can fill the viewport. Dock at the bottom in that case.
+    const dock = space < Math.min(160, height * .35);
+    const cardWidth = Math.min(440, width - gap * 2);
+    const center = visible ? (rect.left + rect.right) / 2 : left + width / 2;
+    popup.style.left = Math.max(left + gap, Math.min(left + width - cardWidth - gap, center - cardWidth / 2)) + 'px';
+    popup.style.width = cardWidth + 'px';
+    popup.style.top = (dock ? edge - gap : y) + 'px';
+    popup.dataset.side = dock || above ? 'above' : 'below';
+    popup.style.maxHeight = Math.min(dock ? height - gap * 2 : space, height * .55) + 'px';
+  }
+
+  const revealPanel = revealAssistant;
+  revealAssistant = function(trigger) {
+    if (!mobile.matches) return revealPanel();
+    const opening = popup.hidden;
+    anchor = trigger || sentenceNode(selectedSentence);
+    if (trigger?.matches('button, [tabindex]')) returnFocus = trigger;
+    else if (opening) returnFocus = document.activeElement;
+    $('mobileLookupTitle').textContent = activeTab === 'sentence' ? '句子翻译' : '词语释义';
+    if (opening) popup.append(content);
+    popup.hidden = false;
+    content.scrollTop = 0;
+    position();
+    if (opening) closeButton.focus({preventScroll: true});
+  };
+
+  closeButton.addEventListener('click', () => dismiss(true));
+  document.addEventListener('click', event => {
+    if (popup.hidden || popup.contains(event.target) || event.target.closest('dialog, #articleBody .sentence, #selectionTranslate')) return;
+    dismiss();
+  }, true);
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || popup.hidden || document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    dismiss(true);
+  });
+  function followArticle() {
+    if (popup.hidden || document.querySelector('dialog[open]')) return;
+    const bounds = anchor?.getBoundingClientRect();
+    const top = window.visualViewport?.offsetTop || 0;
+    const bottom = top + (window.visualViewport?.height || innerHeight);
+    if (bounds && (bounds.bottom <= top || bounds.top >= bottom)) dismiss();
+    else position();
+  }
+  window.addEventListener('scroll', followArticle, {passive: true});
+  window.visualViewport?.addEventListener('scroll', followArticle);
+  window.addEventListener('resize', () => mobile.matches ? position() : dismiss());
+  window.visualViewport?.addEventListener('resize', position);
+  mobile.addEventListener('change', () => { if (!mobile.matches) dismiss(); });
+  const renderBeforePopup = renderArticle;
+  renderArticle = function() { dismiss(); return renderBeforePopup(); };
+  const showCollection = showVocab;
+  showVocab = function(...args) { dismiss(); return showCollection(...args); };
 })();
 </script>
 </body></html>
