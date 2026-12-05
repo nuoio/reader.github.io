@@ -141,6 +141,13 @@ button{transition:filter .14s,transform .12s}button:hover:not(:disabled){filter:
 #translationContent .word-title-star:hover{background:var(--mint);color:var(--deep)}
 #translationContent .word-title-star[aria-pressed="true"]{color:var(--deep)}
 #translationContent .word-title-star:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.system-translate-source { margin: 8px 0 }
+.system-translate-source summary { color: var(--accent, var(--ink)); cursor: pointer; font: inherit }
+.system-translate-source .system-translate-original {
+  margin: 7px 0; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere;
+  -webkit-user-select: text; user-select: text;
+}
 </style>
 </head>
 <body>
@@ -620,7 +627,18 @@ async function translateSentenceAt(index){
   const text=sentences[index];const edited=matchingEntry(text,'sentence');if(edited?.userEdited&&edited.translation)return {text:edited.translation,source:'edited'};
   return translate(text);
 }
-function inlineFailure(message,text){return `<div class="inline-failure"><p>${escapeHTML(message)}</p><button type="button" class="inline-settings">翻译设置</button><a href="https://www.bing.com/translator?from=en&to=zh-Hans&text=${encodeURIComponent(text)}" target="_blank" rel="noopener noreferrer">打开必应翻译</a></div>`;}
+function inlineFailure(message, text) {
+  const original = String(text || '').trim();
+  const encoded = encodeURIComponent(original);
+  const actions = original ? `<details class="system-translate-source" ${selectedEngine === 'system' ? 'open' : ''}>
+    <summary>用 iPhone 系统翻译</summary>
+    <p class="system-translate-original" lang="en">${escapeHTML(original)}</p>
+    <p>长按选中上面的英文，在系统选单里点「翻译」。找不到时，点选单右侧的「›」。</p>
+  </details>
+  <a href="https://www.deepl.com/en/translator#en/zh/${encoded}" target="_blank" rel="noopener noreferrer">打开 DeepL 网页</a>
+  <a href="https://www.bing.com/translator?from=en&to=zh-Hans&text=${encoded}" target="_blank" rel="noopener noreferrer">打开必应翻译</a>` : '';
+  return `<div class="inline-failure"><p>${escapeHTML(message)}</p>${actions}<button type="button" class="inline-settings">翻译设置</button></div>`;
+}
 function bindInlineSettings(){document.querySelectorAll('#translationContent .inline-settings').forEach(btn=>btn.onclick=openTranslationSettings);}
 showWord=async function(word,index,wordEl=null,options={}){
   grammarEpoch++;sentenceView=null;$('translationContent').scrollTop=0;setTab('word');selectedWord=word;highlight(index,wordEl,options.wordCount);revealAssistant(wordEl);
@@ -779,7 +797,7 @@ renderArticle();
 
 </script>
   <script>
-const engineNames={deepl:'DeepL','deepl-mobile':'DeepL 手机版',google:'Google Cloud',baidu:'百度翻译',native:'浏览器本地翻译',mymemory:'MyMemory'};
+const engineNames={deepl:'DeepL',google:'Google Cloud',baidu:'百度翻译',native:'浏览器本地翻译',mymemory:'MyMemory',system:'iPhone 系统翻译'};
 const officialEngines=new Set(['deepl','google','baidu']);
 const bridgeToken=document.querySelector('meta[name="leaf-bridge-token"]')?.getAttribute('content')||'';
 let selectedEngine=getStore('leaf-translation-engine-v1',bridgeToken?'deepl':'mymemory');
@@ -787,62 +805,6 @@ if(!Object.hasOwn(engineNames,selectedEngine))selectedEngine=bridgeToken?'deepl'
 let engineRevision=0,officialConfigured={},engineCache=getStore('leaf-engine-cache-v1',{});
 if(!engineCache||typeof engineCache!=='object'||Array.isArray(engineCache))engineCache={};
 const enginePending=new Map();
-const mobileEngine = 'deepl-mobile';
-const engineTestText = 'A small step today can lead to meaningful progress tomorrow.';
-const mobileAddressKey = 'leaf-deepl-mobile-url-v1';
-const mobileTokenKey = 'leaf-deepl-mobile-session-v1';
-let mobileSession;
-try { mobileSession = JSON.parse(sessionStorage.getItem(mobileTokenKey)); } catch {}
-
-function mobileSessionToken(url) {
-  return mobileSession?.url === url && typeof mobileSession.token === 'string' ? mobileSession.token : '';
-}
-
-function mobileConfig() {
-  let address;
-  try { address = new URL($('mobileWorkerURL').value.trim()); }
-  catch { throw new Error('请输入 Cloudflare 提供的 Worker 网址。'); }
-  if (address.protocol !== 'https:' || !address.hostname.endsWith('.workers.dev') ||
-      address.username || address.password || address.port ||
-      address.pathname !== '/' || address.search || address.hash) {
-    throw new Error('请填写以 https:// 开头、以 workers.dev 结尾的 Worker 首页网址。');
-  }
-  const token = $('mobileWorkerToken').value.trim() || mobileSessionToken(address.origin);
-  if (token.length < 32 || token.length > 250) {
-    throw new Error('请填入与 Worker 配置相同的访问口令。');
-  }
-  return { url: address.origin, token };
-}
-
-async function requestMobileDeepL(path, config, body) {
-  if (!config.url || !config.token) {
-    throw new Error('请在「翻译设置」里选 DeepL 手机版，填写 Worker 网址和访问口令。');
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
-  const headers = { Authorization: 'Bearer ' + config.token };
-  if (body) headers['Content-Type'] = 'application/json';
-  try {
-    const response = await fetch(config.url + path, {
-      method: body ? 'POST' : 'GET',
-      headers,
-      body: body ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-      credentials: 'omit',
-      redirect: 'error',
-      referrerPolicy: 'no-referrer',
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || 'Worker 没有返回有效结果，请检查部署。');
-    return data;
-  } catch (error) {
-    if (error.name === 'AbortError') throw new Error('连接 Worker 超时，请稍后再试。');
-    if (error instanceof TypeError) throw new Error('无法连接 Worker，请检查网址和部署状态。');
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 sourceLabel=function(source){return source==='sample'?'示例译文 · 可离线体验':source==='online'?'MyMemory':engineNames[source]||source;};
 function showEngineStatus(){$('engineStatus').textContent='当前引擎：'+engineNames[selectedEngine]+(officialEngines.has(selectedEngine)&&!bridgeToken?' · 需用本机启动包配置 API':'');}
 async function bridgeRequest(path,body){
@@ -858,15 +820,13 @@ function storeEngineResult(key,result){engineCache[key]=result;const entries=Obj
 translate=async function(text,options={}){
   const trimmed=String(text||'').trim();if(!trimmed)throw new Error('没有可翻译的英文。');
   const provider=options.provider||selectedEngine,context=typeof options.context==='string'?options.context.slice(0,16000):'';
-  const key=JSON.stringify([provider,trimmed,(provider==='deepl'||provider===mobileEngine)?context:'']);
+  if (provider === 'system') throw new Error('选中原文后，可在 iPhone 的系统选单中翻译。');
+  const key=JSON.stringify([provider,trimmed,provider==='deepl'?context:'']);
   if(!options.refresh&&Object.hasOwn(engineCache,key)&&typeof engineCache[key]?.text==='string')return engineCache[key];
   if(enginePending.has(key))return enginePending.get(key);
   const job=(async()=>{
     let result;
-    if (provider === mobileEngine) {
-      const url = getStore(mobileAddressKey, '');
-      result = await requestMobileDeepL('/translate', { url, token: mobileSessionToken(url) }, { text: trimmed, context });
-    } else if(officialEngines.has(provider))result=await bridgeRequest('/api/translate',{provider,text:trimmed,context});
+    if(officialEngines.has(provider))result=await bridgeRequest('/api/translate',{provider,text:trimmed,context});
     else if(provider==='native'){
       if(!nativeTranslator)throw new Error('请先在「翻译设置」中启用浏览器本地翻译。');
       let translated;try{translated=await nativeTranslator.translate(trimmed);}catch{throw new Error('浏览器本地翻译暂不可用，请重新启用或切换引擎。');}
@@ -904,19 +864,8 @@ function retranslateCurrent(){
 }
 const openLocalTranslationSettings=openTranslationSettings;
 openTranslationSettings=function(){
-  info('翻译引擎与质量','<p>可选择 DeepL、Google Cloud 或百度的官方 API。启用后，译文直接显示在阅读助手中；不同引擎的缓存分开保存。</p><label for="engineSelect">翻译引擎</label><select id="engineSelect"><option value="deepl">DeepL · Mac 本机启动包</option><option value="deepl-mobile">DeepL · 手机版（Worker）</option><option value="google">Google Cloud Translation</option><option value="baidu">百度通用文本翻译</option><option value="native">浏览器本地翻译 · 无需 API Key</option><option value="mymemory">MyMemory · 原基础引擎</option></select><div id="officialEngineFields"><div id="appidField"><label for="translationAppId">百度 APP ID</label><input id="translationAppId" autocomplete="off" placeholder="在百度翻译开放平台获取"></div><label for="translationApiKey">API Key / 密钥</label><input id="translationApiKey" type="password" autocomplete="off" placeholder="只在你的电脑中填写，不必发送给我"><div id="deeplTierField"><label for="deeplTier">DeepL 账户类型</label><select id="deeplTier"><option value="auto">自动判断</option><option value="free">DeepL API Free</option><option value="pro">DeepL API Pro</option></select></div><p class="field-note" id="engineCredentialState"></p></div><p class="provider-help" id="engineHelp"></p><div class="engine-action-row"><button class="primary" id="applyEngine">保存并使用</button><button class="secondary" id="testEngine">测试一句</button><button class="secondary hidden" id="nativeEngineSetup">启用本地翻译</button></div><p class="native-status" id="providerStatus" role="status"></p><p class="field-note">API 凭证仅保留在本机服务内存里，关闭启动器后清除。调用额度与费用由相应服务商账户决定，ChatGPT 订阅不包含这些 API。</p><div class="provider-reference"><a href="https://www.deepl.com/en/developers" target="_blank" rel="noopener noreferrer">获取 DeepL API Key</a><a href="https://console.cloud.google.com/apis/library/translate.googleapis.com" target="_blank" rel="noopener noreferrer">开通 Google Cloud Translation</a><a href="https://fanyi-api.baidu.com/" target="_blank" rel="noopener noreferrer">百度翻译开放平台</a></div>');
+  info('翻译引擎与质量','<p>可选择 DeepL、Google Cloud 或百度的官方 API。启用后，译文直接显示在阅读助手中；不同引擎的缓存分开保存。</p><label for="engineSelect">翻译引擎</label><select id="engineSelect"><option value="deepl">DeepL · 支持前后句上下文</option><option value="google">Google Cloud Translation</option><option value="baidu">百度通用文本翻译</option><option value="native">浏览器本地翻译 · 无需 API Key</option><option value="mymemory">MyMemory · 原基础引擎</option><option value="system">iPhone 系统翻译 · 无需 API Key</option></select><div id="officialEngineFields"><div id="appidField"><label for="translationAppId">百度 APP ID</label><input id="translationAppId" autocomplete="off" placeholder="在百度翻译开放平台获取"></div><label for="translationApiKey">API Key / 密钥</label><input id="translationApiKey" type="password" autocomplete="off" placeholder="只在你的电脑中填写，不必发送给我"><div id="deeplTierField"><label for="deeplTier">DeepL 账户类型</label><select id="deeplTier"><option value="auto">自动判断</option><option value="free">DeepL API Free</option><option value="pro">DeepL API Pro</option></select></div><p class="field-note" id="engineCredentialState"></p></div><p class="provider-help" id="engineHelp"></p><div class="engine-action-row"><button class="primary" id="applyEngine">保存并使用</button><button class="secondary" id="testEngine">测试一句</button><button class="secondary hidden" id="nativeEngineSetup">启用本地翻译</button></div><p class="native-status" id="providerStatus" role="status"></p><p class="field-note">API 凭证仅保留在本机服务内存里，关闭启动器后清除。调用额度与费用由相应服务商账户决定，ChatGPT 订阅不包含这些 API。</p><div class="provider-reference"><a href="https://www.deepl.com/en/developers" target="_blank" rel="noopener noreferrer">获取 DeepL API Key</a><a href="https://console.cloud.google.com/apis/library/translate.googleapis.com" target="_blank" rel="noopener noreferrer">开通 Google Cloud Translation</a><a href="https://fanyi-api.baidu.com/" target="_blank" rel="noopener noreferrer">百度翻译开放平台</a></div>');
   const select=$('engineSelect');select.value=selectedEngine;
-  const mobileFields = document.createElement('div');
-  mobileFields.className = 'hidden';
-  mobileFields.innerHTML = `
-    <label for="mobileWorkerURL">Worker 网址</label>
-    <input id="mobileWorkerURL" type="url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://你的服务.workers.dev">
-    <label for="mobileWorkerToken">阅读器访问口令</label>
-    <input id="mobileWorkerToken" type="password" autocomplete="off" placeholder="填写在 Worker 中设置的访问口令">
-  `;
-  $('officialEngineFields').after(mobileFields);
-  $('mobileWorkerURL').value = getStore(mobileAddressKey, '');
-  if (mobileSessionToken($('mobileWorkerURL').value)) $('mobileWorkerToken').placeholder = '本标签页已保存口令，可留空';
   const migration=document.createElement('div');migration.className='reading-migration';
   migration.innerHTML='<p><b>保留已有文章与收藏</b><br>从旧文件切换到本机网页时，可先导出备份，再在新网页导入。备份包含文章、收藏、修订和阅读位置，不包含 API 密钥。</p><div class="engine-action-row"><button class="secondary" id="exportReadingData">导出阅读数据</button><button class="secondary" id="importReadingData">导入阅读数据</button><input id="readingBackupFile" type="file" accept="application/json,.json" hidden></div><p id="readingBackupStatus" class="field-note" role="status"></p>';
   $('infoContent').append(migration);
@@ -925,55 +874,24 @@ openTranslationSettings=function(){
   $('readingBackupFile').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;try{if(file.size>10*1024*1024)throw new Error('备份文件超过 10 MB。');mergeReadingBackup(JSON.parse(await file.text()));$('readingBackupStatus').textContent='数据已合并，已有内容没有被清空。同名收藏优先保留最近的人工修订。';toast('阅读数据已导入并合并');}catch(error){$('readingBackupStatus').textContent=error.message||'备份文件无效。';toast('导入失败：'+(error.message||'备份文件无效。'),'error');}finally{e.target.value='';}};
   function updateFields(){
     const provider=select.value,official=officialEngines.has(provider);
-    mobileFields.classList.toggle('hidden', provider !== mobileEngine);
     $('officialEngineFields').classList.toggle('hidden',!official);$('appidField').classList.toggle('hidden',provider!=='baidu');$('deeplTierField').classList.toggle('hidden',provider!=='deepl');$('nativeEngineSetup').classList.toggle('hidden',provider!=='native');
+    $('testEngine').classList.toggle('hidden', provider === 'system');
     $('engineCredentialState').textContent=officialConfigured[provider]?'此引擎已配置。留空可保留已有凭证；填入新值可替换。':official?'此引擎尚未配置，请填写凭证。':'';
-    $('engineHelp').textContent=provider===mobileEngine?'填写已部署的 Worker 网址和阅读器访问口令。DeepL 密钥设在 Cloudflare，访问口令在本标签页有效。':official&&!bridgeToken?'当前是直接打开的 HTML 版本。官方 API 需要用完整启动包运行：解压后启动 Start_Reader.command，再在自动打开的网页中设置。':provider==='deepl'?'翻译单句时会带上前后句作为上下文，优先请求质量模型。':provider==='google'?'使用 Google Cloud Translation Basic 的神经网络翻译，需要已开通此 API 的项目密钥。':provider==='baidu'?'请使用百度翻译开放平台「通用文本翻译」的 APP ID 和密钥。':provider==='native'?'无需 API Key，但翻译效果和可用性取决于浏览器语言模型。':'原基础接口保留备用，翻译效果可能较弱。';
+    $('engineHelp').textContent=official&&!bridgeToken?'当前是直接打开的 HTML 版本。官方 API 需要用完整启动包运行：解压后启动 Start_Reader.command，再在自动打开的网页中设置。':provider==='deepl'?'翻译单句时会带上前后句作为上下文，优先请求质量模型。':provider==='google'?'使用 Google Cloud Translation Basic 的神经网络翻译，需要已开通此 API 的项目密钥。':provider==='baidu'?'请使用百度翻译开放平台「通用文本翻译」的 APP ID 和密钥。':provider==='native'?'无需 API Key，但翻译效果和可用性取决于浏览器语言模型。':provider==='system'?'在释义浮窗中长按原文，再点系统选单的「翻译」。': '原基础接口保留备用，翻译效果可能较弱。';
   }
-  select.onchange=()=>{$('mobileWorkerToken').value='';$('translationApiKey').value='';$('translationAppId').value='';$('providerStatus').textContent='';updateFields();};updateFields();
+  select.onchange=()=>{$('translationApiKey').value='';$('translationAppId').value='';$('providerStatus').textContent='';updateFields();};updateFields();
   if(bridgeToken)bridgeRequest('/api/settings').then(data=>{officialConfigured=data.configured||{};if($('deeplTier'))$('deeplTier').value=data.deeplTier||'auto';if($('engineCredentialState'))updateFields();}).catch(()=>{if($('providerStatus'))$('providerStatus').textContent='本机服务未连接，请重新运行启动器。';});
   async function apply(selectProvider=true){
     const provider=select.value;
-    if (provider === mobileEngine) {
-      const config = mobileConfig();
-      const status = await requestMobileDeepL('/health', config);
-      if (status.ready !== true) throw new Error('Worker 状态异常，请检查部署。');
-      if (!save(mobileAddressKey, config.url)) throw new Error('无法保存 Worker 网址。');
-      mobileSession = config;
-      try { sessionStorage.setItem(mobileTokenKey, JSON.stringify(mobileSession)); } catch {}
-      $('mobileWorkerToken').value = '';
-      $('mobileWorkerToken').placeholder = '本标签页已保存口令，可留空';
-    } else if(officialEngines.has(provider)){
+    if(officialEngines.has(provider)){
       if(!bridgeToken)throw new Error('请先使用完整启动包运行官方 API 版本。');
       const data=await bridgeRequest('/api/settings',{provider,key:$('translationApiKey').value,appid:$('translationAppId').value,tier:$('deeplTier').value});officialConfigured=data.configured||{};
       $('translationApiKey').value='';$('translationAppId').value='';
     }
     if(selectProvider){const previous=selectedEngine;selectedEngine=provider;if(!save('leaf-translation-engine-v1',provider)){selectedEngine=previous;showEngineStatus();throw new Error('引擎设置未保存，请检查浏览器存储空间后重试。');}showEngineStatus();}updateFields();return provider;
   }
-  $('applyEngine').onclick=async()=>{const btn=$('applyEngine');btn.disabled=true;try{const provider=await apply();$('providerStatus').textContent='已选择 '+engineNames[provider]+'。正在重译当前内容。';retranslateCurrent();markDialogClean($('infoDialog'));toast('翻译设置已保存');}catch(error){$('providerStatus').textContent=error.message;toast(error.message,'error');}finally{btn.disabled=false;}};
-  $('testEngine').onclick = async () => {
-    const button = $('testEngine');
-    button.disabled = true;
-    try {
-      const provider = select.value;
-      $('providerStatus').textContent = '正在测试所选引擎…';
-      let result;
-      if (provider === mobileEngine) {
-        result = await requestMobileDeepL('/translate', mobileConfig(), { text: engineTestText });
-      } else {
-        await apply(false);
-        result = await translate(engineTestText, { refresh: true, provider });
-      }
-      if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('引擎未返回译文。');
-      $('providerStatus').textContent = engineNames[provider] + '：' + result.text;
-      toast('翻译测试成功');
-    } catch (error) {
-      $('providerStatus').textContent = error.message;
-      toast(error.message, 'error');
-    } finally {
-      button.disabled = false;
-    }
-  };
+  $('applyEngine').onclick=async()=>{const btn=$('applyEngine');btn.disabled=true;try{const provider=await apply();$('providerStatus').textContent=provider==='system'?'已切换。查词时可在浮窗里长按原文翻译。':'已选择 '+engineNames[provider]+'。正在重译当前内容。';retranslateCurrent();markDialogClean($('infoDialog'));toast('翻译设置已保存');}catch(error){$('providerStatus').textContent=error.message;toast(error.message,'error');}finally{btn.disabled=false;}};
+  $('testEngine').onclick=async()=>{const btn=$('testEngine');btn.disabled=true;try{const provider=await apply(false);$('providerStatus').textContent='正在测试所选引擎…';const result=await translate('A small step today can lead to meaningful progress tomorrow.',{refresh:true,provider});$('providerStatus').textContent=engineNames[provider]+'：'+result.text;toast('翻译测试成功');}catch(error){$('providerStatus').textContent=error.message;toast('翻译测试失败：'+error.message,'error');}finally{btn.disabled=false;}};
   $('nativeEngineSetup').onclick=()=>{
     $('infoDialog').close();openLocalTranslationSettings();
     const button=$('enableNative'),previous=button.onclick;
@@ -1027,7 +945,22 @@ function appendDictionarySenses(result){
   const translated=document.createElement('div');translated.className='dictionary-senses-zh';
   const button=document.createElement('button');button.className='secondary';button.textContent='翻译这些词典释义';
   const token=requestToken;
-  button.onclick=async()=>{button.disabled=true;translated.textContent='正在翻译词典释义…';try{const text=meanings.slice(0,3).map((m,i)=>`${i+1}. ${m.partOfSpeech||''}: ${m.definition}`).join('\n');const data=await translate(text,{context:result.context});if(token===requestToken)translated.textContent=data.text;}catch(error){if(token===requestToken)translated.textContent=error.message;}finally{button.disabled=false;}};
+  button.onclick=async()=>{
+    button.disabled=true;
+    translated.textContent='正在翻译词典释义…';
+    const text=meanings.slice(0,3).map((meaning,index)=>`${index+1}. ${meaning.partOfSpeech||''}: ${meaning.definition}`).join('\n');
+    try {
+      const data=await translate(text,{context:result.context});
+      if(token===requestToken)translated.textContent=data.text;
+    } catch(error) {
+      if(token===requestToken) {
+        translated.innerHTML=inlineFailure(error.message,text);
+        bindInlineSettings();
+      }
+    } finally {
+      button.disabled=false;
+    }
+  };
   container.append(button,translated);const anchor=$('translationContent').querySelector('.meaning');if(anchor)anchor.before(container);else $('translationContent').append(container);
 }
 const renderWordWithOriginal=renderWordResult;
@@ -1071,9 +1004,19 @@ function renderParagraphResult(item,result){
   const retry=document.createElement('button');retry.type='button';retry.textContent='重新翻译';retry.onclick=()=>loadParagraphTranslation(item,{refresh:true});actions.append(copy,retry);item.footer.append(source,actions);
 }
 function renderParagraphError(item,error){
-  item.content.replaceChildren();const text=document.createElement('p');text.className='paragraph-note-error';text.textContent=error.message||'暂时未能翻译这一段。';item.content.append(text);item.footer.replaceChildren();
-  const settings=document.createElement('button');settings.type='button';settings.textContent='翻译设置';settings.onclick=openTranslationSettings;
-  const retry=document.createElement('button');retry.type='button';retry.textContent='重试';retry.onclick=()=>loadParagraphTranslation(item,{refresh:true});const actions=document.createElement('div');actions.className='paragraph-note-actions';actions.append(settings,retry);item.footer.append(actions);
+  item.content.innerHTML=inlineFailure(error.message||'暂时未能翻译这一段。',item.text);
+  item.content.querySelector('.inline-settings').onclick=openTranslationSettings;
+  item.footer.replaceChildren();
+  if (selectedEngine !== 'system') {
+    const retry=document.createElement('button');
+    retry.type='button';
+    retry.textContent='重试';
+    retry.onclick=()=>loadParagraphTranslation(item,{refresh:true});
+    const actions=document.createElement('div');
+    actions.className='paragraph-note-actions';
+    actions.append(retry);
+    item.footer.append(actions);
+  }
 }
 async function loadParagraphTranslation(item,{refresh=false}={}){
   const provider=selectedEngine,generation=paragraphGeneration;
